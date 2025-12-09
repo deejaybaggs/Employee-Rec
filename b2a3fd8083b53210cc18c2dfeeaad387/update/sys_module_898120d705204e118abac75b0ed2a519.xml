@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_module">
+    <sys_module action="INSERT_OR_UPDATE">
+        <content><![CDATA[import { gs, GlideRecord } from '@servicenow/glide'
+
+export function updateNomineeScore(current, previous) {
+  // Only update if approval state changed to approved
+  if (current.approval_state === 'approved' && 
+      (!previous || previous.approval_state !== 'approved')) {
+    
+    // Get points from recognition program
+    const programGR = new GlideRecord('x_1780227_employee_program')
+    if (programGR.get(current.recognition_program)) {
+      const points = parseInt(programGR.getValue('default_points')) || 0
+      current.points_awarded = points
+      
+      // Update or create nominee profile
+      const profileGR = new GlideRecord('x_1780227_employee_profile')
+      profileGR.addQuery('user', current.nominee)
+      profileGR.query()
+      
+      if (profileGR.next()) {
+        // Update existing profile
+        profileGR.total_points = parseInt(profileGR.getValue('total_points')) + points
+        profileGR.total_recognitions_received = parseInt(profileGR.getValue('total_recognitions_received')) + 1
+        profileGR.last_recognition_received = gs.nowDateTime()
+        profileGR.update()
+      } else {
+        // Create new profile
+        profileGR.initialize()
+        profileGR.user = current.nominee
+        profileGR.total_points = points
+        profileGR.total_recognitions_received = 1
+        profileGR.total_recognitions_sent = 0
+        profileGR.last_recognition_received = gs.nowDateTime()
+        profileGR.insert()
+      }
+      
+      // Update nominator profile (sent count)
+      const nominatorProfileGR = new GlideRecord('x_1780227_employee_profile')
+      nominatorProfileGR.addQuery('user', current.nominator)
+      nominatorProfileGR.query()
+      
+      if (nominatorProfileGR.next()) {
+        nominatorProfileGR.total_recognitions_sent = parseInt(nominatorProfileGR.getValue('total_recognitions_sent')) + 1
+        nominatorProfileGR.last_recognition_sent = gs.nowDateTime()
+        nominatorProfileGR.update()
+      } else {
+        // Create new profile for nominator
+        nominatorProfileGR.initialize()
+        nominatorProfileGR.user = current.nominator
+        nominatorProfileGR.total_points = 0
+        nominatorProfileGR.total_recognitions_received = 0
+        nominatorProfileGR.total_recognitions_sent = 1
+        nominatorProfileGR.last_recognition_sent = gs.nowDateTime()
+        nominatorProfileGR.insert()
+      }
+    }
+  }
+}
+
+export function restrictEditingAfterFinalDecision(current) {
+  // Prevent editing after final approval/rejection except by admin
+  if ((current.approval_state === 'approved' || current.approval_state === 'rejected') &&
+      !gs.hasRole('x_1780227_employee.admin')) {
+    gs.addErrorMessage('Cannot modify recognition after final decision')
+    current.setAbortAction(true)
+  }
+}]]></content>
+        <external_source>false</external_source>
+        <path>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/update-scores.js</path>
+        <sys_class_name>sys_module</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2025-12-09 01:21:50</sys_created_on>
+        <sys_id>898120d705204e118abac75b0ed2a519</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/update-scores.js</sys_name>
+        <sys_package display_value="Employee Rec" source="x_1780227_employee">b2a3fd8083b53210cc18c2dfeeaad387</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Employee Rec">b2a3fd8083b53210cc18c2dfeeaad387</sys_scope>
+        <sys_update_name>sys_module_898120d705204e118abac75b0ed2a519</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2025-12-09 01:21:50</sys_updated_on>
+    </sys_module>
+</record_update>

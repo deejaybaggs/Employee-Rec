@@ -1,0 +1,357 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_module">
+    <sys_module action="INSERT_OR_UPDATE">
+        <content><![CDATA[// Employee Recognition Workflow Utilities Script Include
+var EmployeeRecognitionWorkflow = Class.create();
+EmployeeRecognitionWorkflow.prototype = {
+    initialize: function() {
+        this.NOTIFICATION_TABLE = 'x_1780227_employee_nomination';
+    },
+
+    /**
+     * Send comprehensive notification emails for recognition submissions
+     */
+    sendSubmissionNotifications: function(nominationId) {
+        try {
+            var nomination = new GlideRecord('x_1780227_employee_nomination');
+            if (!nomination.get(nominationId)) {
+                gs.error('Nomination record not found: ' + nominationId);
+                return false;
+            }
+
+            var nominee = new GlideRecord('sys_user');
+            var nominator = new GlideRecord('sys_user');
+            var program = new GlideRecord('x_1780227_employee_program');
+
+            nominee.get(nomination.nominee);
+            nominator.get(nomination.nominator);
+            program.get(nomination.recognition_program);
+
+            // Send notification to nominee
+            var nomineeSubject = 'You\'ve been nominated for recognition! ]]>🌟<![CDATA[';
+            var nomineeBody = this._buildNomineeNotificationBody(nomination, nominator, program);
+            this._sendEmail(nomination.nominee.toString(), nomineeSubject, nomineeBody, nominationId);
+
+            // Send notification to manager if approval required
+            if (program.getValue('requires_manager_approval') == 'true' && nomination.manager_approver) {
+                var managerSubject = 'Recognition Nomination Requires Your Approval';
+                var managerBody = this._buildManagerNotificationBody(nomination, nominee, nominator, program);
+                this._sendEmail(nomination.manager_approver.toString(), managerSubject, managerBody, nominationId);
+            }
+
+            gs.info('Submission notifications sent for nomination: ' + nominationId);
+            return true;
+        } catch (error) {
+            gs.error('Failed to send submission notifications: ' + error.message);
+            return false;
+        }
+    },
+
+    /**
+     * Send approval outcome notifications
+     */
+    sendApprovalNotifications: function(nominationId, approvalType, decision, comments) {
+        try {
+            var nomination = new GlideRecord('x_1780227_employee_nomination');
+            if (!nomination.get(nominationId)) {
+                gs.error('Nomination record not found: ' + nominationId);
+                return false;
+            }
+
+            var nominee = new GlideRecord('sys_user');
+            var nominator = new GlideRecord('sys_user');
+            var program = new GlideRecord('x_1780227_employee_program');
+
+            nominee.get(nomination.nominee);
+            nominator.get(nomination.nominator);
+            program.get(nomination.recognition_program);
+
+            if (decision === 'approved') {
+                // Send approval notification to nominee
+                var nomineeSubject = ']]>🎉<![CDATA[ Your Recognition Has Been Approved!';
+                var nomineeBody = this._buildApprovalNotificationBody(nomination, nominator, program, comments);
+                this._sendEmail(nomination.nominee.toString(), nomineeSubject, nomineeBody, nominationId);
+
+                // Send confirmation to nominator
+                var nominatorSubject = 'Recognition Nomination Approved';
+                var nominatorBody = this._buildNominatorConfirmationBody(nomination, nominee, program);
+                this._sendEmail(nomination.nominator.toString(), nominatorSubject, nominatorBody, nominationId);
+            } else {
+                // Send rejection notification
+                var rejectionSubject = 'Recognition Nomination Update';
+                var rejectionBody = this._buildRejectionNotificationBody(nomination, nominator, comments);
+                this._sendEmail(nomination.nominee.toString(), rejectionSubject, rejectionBody, nominationId);
+            }
+
+            return true;
+        } catch (error) {
+            gs.error('Failed to send approval notifications: ' + error.message);
+            return false;
+        }
+    },
+
+    /**
+     * Send reminder notifications for overdue approvals
+     */
+    sendReminderNotifications: function() {
+        try {
+            var reminderCount = 0;
+
+            // Manager approval reminders (overdue by 2 days)
+            reminderCount += this._sendManagerReminders();
+
+            // HR approval reminders (overdue by 3 days)  
+            reminderCount += this._sendHRReminders();
+
+            gs.info('Sent ' + reminderCount + ' reminder notifications');
+            return reminderCount;
+        } catch (error) {
+            gs.error('Failed to send reminder notifications: ' + error.message);
+            return 0;
+        }
+    },
+
+    /**
+     * Generate workflow metrics and reports
+     */
+    generateWorkflowMetrics: function() {
+        try {
+            var metrics = {};
+
+            // Count pending approvals
+            metrics.pending_manager = this._countRecords('x_1780227_employee_nomination', 'approval_state=pending_manager');
+            metrics.pending_hr = this._countRecords('x_1780227_employee_nomination', 'approval_state=pending_hr');
+
+            // Count overdue approvals
+            var twoDaysAgo = new GlideDateTime();
+            twoDaysAgo.addDaysUTC(-2);
+            metrics.overdue_manager = this._countRecords('x_1780227_employee_nomination', 
+                'approval_state=pending_manager^sys_created_on<' + twoDaysAgo.getDisplayValue());
+
+            var threeDaysAgo = new GlideDateTime();
+            threeDaysAgo.addDaysUTC(-3);
+            metrics.overdue_hr = this._countRecords('x_1780227_employee_nomination', 
+                'approval_state=pending_hr^sys_created_on<' + threeDaysAgo.getDisplayValue());
+
+            // This week's activity
+            var weekStart = new GlideDateTime();
+            weekStart.setDayOfWeekLocalTime(1); // Monday
+            weekStart.setHourLocalTime(0);
+            weekStart.setMinuteLocalTime(0);
+
+            metrics.this_week_submitted = this._countRecords('x_1780227_employee_nomination', 
+                'sys_created_on>=' + weekStart.getDisplayValue());
+            metrics.this_week_approved = this._countRecords('x_1780227_employee_nomination', 
+                'approval_state=approved^final_decision_date>=' + weekStart.getDisplayValue());
+
+            // Store metrics
+            gs.setProperty('x_1780227_employee.workflow_metrics', JSON.stringify(metrics));
+
+            gs.info('Workflow metrics generated: ' + JSON.stringify(metrics));
+            return metrics;
+        } catch (error) {
+            gs.error('Failed to generate workflow metrics: ' + error.message);
+            return null;
+        }
+    },
+
+    // Private helper methods
+    _sendManagerReminders: function() {
+        var count = 0;
+        var twoDaysAgo = new GlideDateTime();
+        twoDaysAgo.addDaysUTC(-2);
+
+        var overdueApprovals = new GlideRecord('x_1780227_employee_nomination');
+        overdueApprovals.addQuery('approval_state', 'pending_manager');
+        overdueApprovals.addQuery('sys_created_on', '<', twoDaysAgo.getDisplayValue());
+        overdueApprovals.query();
+
+        while (overdueApprovals.next()) {
+            if (overdueApprovals.manager_approver) {
+                var subject = 'Reminder: Recognition Nomination Awaiting Approval';
+                var body = this._buildManagerReminderBody(overdueApprovals);
+                this._sendEmail(overdueApprovals.manager_approver.toString(), subject, body, overdueApprovals.sys_id.toString());
+                count++;
+            }
+        }
+
+        return count;
+    },
+
+    _sendHRReminders: function() {
+        var count = 0;
+        var threeDaysAgo = new GlideDateTime();
+        threeDaysAgo.addDaysUTC(-3);
+
+        var overdueApprovals = new GlideRecord('x_1780227_employee_nomination');
+        overdueApprovals.addQuery('approval_state', 'pending_hr');
+        overdueApprovals.addQuery('sys_created_on', '<', threeDaysAgo.getDisplayValue());
+        overdueApprovals.query();
+
+        while (overdueApprovals.next()) {
+            // Send to all HR role members
+            var hrUsers = new GlideRecord('sys_user_has_role');
+            hrUsers.addQuery('role.name', 'x_1780227_employee.hr');
+            hrUsers.addQuery('user.active', true);
+            hrUsers.query();
+
+            while (hrUsers.next()) {
+                var subject = 'Reminder: HR Recognition Approval Required';
+                var body = this._buildHRReminderBody(overdueApprovals);
+                this._sendEmail(hrUsers.user.toString(), subject, body, overdueApprovals.sys_id.toString());
+                count++;
+            }
+        }
+
+        return count;
+    },
+
+    _countRecords: function(table, query) {
+        var gr = new GlideRecord(table);
+        gr.addEncodedQuery(query);
+        gr.query();
+        return gr.getRowCount();
+    },
+
+    _sendEmail: function(recipient, subject, body, nominationId) {
+        try {
+            var email = new GlideRecord('sys_email');
+            email.initialize();
+            email.type = 'send-ready';
+            email.recipients = recipient;
+            email.subject = subject;
+            email.body = body;
+
+            if (nominationId) {
+                email.target_table = this.NOTIFICATION_TABLE;
+                email.target_sys_id = nominationId;
+            }
+
+            return email.insert();
+        } catch (error) {
+            gs.error('Failed to send email: ' + error.message);
+            return false;
+        }
+    },
+
+    // Email template builders
+    _buildNomineeNotificationBody: function(nomination, nominator, program) {
+        return '<h3>Great news!</h3>' +
+            '<p>You have been nominated for recognition by ' + nominator.getValue('name') + '.</p>' +
+            '<h4>Recognition Details:</h4>' +
+            '<ul>' +
+            '<li><strong>Program:</strong> ' + program.getValue('name') + '</li>' +
+            '<li><strong>Title:</strong> ' + nomination.getValue('short_description') + '</li>' +
+            '<li><strong>Category:</strong> ' + nomination.getDisplayValue('recognition_category') + '</li>' +
+            '</ul>' +
+            '<p><strong>Description:</strong><br/>' + nomination.getValue('description') + '</p>' +
+            '<p>Your nomination is now in the approval process. You\'ll be notified once it\'s been reviewed.</p>' +
+            '<p>Keep up the excellent work!</p>';
+    },
+
+    _buildManagerNotificationBody: function(nomination, nominee, nominator, program) {
+        return '<h3>Recognition Nomination Pending Your Approval</h3>' +
+            '<p>A recognition nomination has been submitted that requires your approval.</p>' +
+            '<h4>Nomination Details:</h4>' +
+            '<ul>' +
+            '<li><strong>Nominee:</strong> ' + nominee.getValue('name') + '</li>' +
+            '<li><strong>Nominated by:</strong> ' + nominator.getValue('name') + '</li>' +
+            '<li><strong>Program:</strong> ' + program.getValue('name') + '</li>' +
+            '<li><strong>Title:</strong> ' + nomination.getValue('short_description') + '</li>' +
+            '</ul>' +
+            '<p><strong>Description:</strong><br/>' + nomination.getValue('description') + '</p>' +
+            '<p>Please review and approve or reject this nomination at your earliest convenience.</p>' +
+            '<p><a href="' + gs.getProperty('glide.servlet.uri') + 'x_1780227_employee_nomination.do?sys_id=' + 
+            nomination.sys_id + '">Review Nomination</a></p>';
+    },
+
+    _buildApprovalNotificationBody: function(nomination, nominator, program, comments) {
+        return '<h3>Congratulations!</h3>' +
+            '<p>Your recognition nomination has been approved and you\'ve been awarded ' + 
+            program.getValue('default_points') + ' points!</p>' +
+            '<h4>Recognition Details:</h4>' +
+            '<ul>' +
+            '<li><strong>Program:</strong> ' + program.getValue('name') + '</li>' +
+            '<li><strong>Title:</strong> ' + nomination.getValue('short_description') + '</li>' +
+            '<li><strong>Nominated by:</strong> ' + nominator.getValue('name') + '</li>' +
+            '<li><strong>Points Awarded:</strong> ' + nomination.getValue('points_awarded') + '</li>' +
+            '</ul>' +
+            '<p><strong>Recognition Description:</strong><br/>' + nomination.getValue('description') + '</p>' +
+            (comments ? '<p><strong>Approval Comments:</strong><br/>' + comments + '</p>' : '') +
+            '<p>Thank you for your outstanding contribution to our team!</p>';
+    },
+
+    _buildNominatorConfirmationBody: function(nomination, nominee, program) {
+        return '<h3>Recognition Approved!</h3>' +
+            '<p>The recognition you submitted for ' + nominee.getValue('name') + ' has been approved!</p>' +
+            '<h4>Recognition Details:</h4>' +
+            '<ul>' +
+            '<li><strong>Program:</strong> ' + program.getValue('name') + '</li>' +
+            '<li><strong>Title:</strong> ' + nomination.getValue('short_description') + '</li>' +
+            '<li><strong>Points Awarded:</strong> ' + nomination.getValue('points_awarded') + '</li>' +
+            '</ul>' +
+            '<p>Thank you for taking the time to recognize your colleague\'s excellent work.</p>';
+    },
+
+    _buildRejectionNotificationBody: function(nomination, nominator, comments) {
+        return '<h3>Recognition Nomination Update</h3>' +
+            '<p>We want to update you on the recognition nomination submitted for you by ' + 
+            nominator.getValue('name') + '.</p>' +
+            '<p>After review, this particular nomination was not approved at this time.</p>' +
+            (comments ? '<p><strong>Feedback:</strong><br/>' + comments + '</p>' : '') +
+            '<p>Please don\'t let this discourage you - continue the great work you\'re doing!</p>';
+    },
+
+    _buildManagerReminderBody: function(nomination) {
+        var submitted = new GlideDateTime(nomination.sys_created_on);
+        var now = new GlideDateTime();
+        var daysPending = gs.dateDiff(submitted.getDisplayValue(), now.getDisplayValue(), true);
+
+        return '<h3>Reminder: Pending Approval</h3>' +
+            '<p>This is a friendly reminder that you have a recognition nomination awaiting your approval.</p>' +
+            '<h4>Nomination Details:</h4>' +
+            '<ul>' +
+            '<li><strong>Title:</strong> ' + nomination.getValue('short_description') + '</li>' +
+            '<li><strong>Submitted:</strong> ' + nomination.getDisplayValue('sys_created_on') + '</li>' +
+            '<li><strong>Days Pending:</strong> ' + Math.floor(daysPending) + '</li>' +
+            '</ul>' +
+            '<p>Please take a moment to review and process this nomination.</p>' +
+            '<p><a href="' + gs.getProperty('glide.servlet.uri') + 'x_1780227_employee_nomination.do?sys_id=' + 
+            nomination.sys_id + '">Review Nomination</a></p>';
+    },
+
+    _buildHRReminderBody: function(nomination) {
+        var submitted = new GlideDateTime(nomination.sys_created_on);
+        var now = new GlideDateTime();
+        var daysPending = gs.dateDiff(submitted.getDisplayValue(), now.getDisplayValue(), true);
+
+        return '<h3>Reminder: HR Approval Needed</h3>' +
+            '<p>This is a reminder that a recognition nomination requires HR approval.</p>' +
+            '<h4>Nomination Details:</h4>' +
+            '<ul>' +
+            '<li><strong>Title:</strong> ' + nomination.getValue('short_description') + '</li>' +
+            '<li><strong>Submitted:</strong> ' + nomination.getDisplayValue('sys_created_on') + '</li>' +
+            '<li><strong>Days Pending:</strong> ' + Math.floor(daysPending) + '</li>' +
+            '</ul>' +
+            '<p>Please review and process this nomination at your earliest convenience.</p>' +
+            '<p><a href="' + gs.getProperty('glide.servlet.uri') + 'x_1780227_employee_nomination.do?sys_id=' + 
+            nomination.sys_id + '">Review Nomination</a></p>';
+    },
+
+    type: 'EmployeeRecognitionWorkflow'
+};]]></content>
+        <external_source>false</external_source>
+        <path>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/EmployeeRecognitionWorkflow.server.js</path>
+        <sys_class_name>sys_module</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2025-12-09 01:58:01</sys_created_on>
+        <sys_id>f82a969ce5134877a5289ea949be8331</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/EmployeeRecognitionWorkflow.server.js</sys_name>
+        <sys_package display_value="Employee Rec" source="x_1780227_employee">b2a3fd8083b53210cc18c2dfeeaad387</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Employee Rec">b2a3fd8083b53210cc18c2dfeeaad387</sys_scope>
+        <sys_update_name>sys_module_f82a969ce5134877a5289ea949be8331</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2025-12-09 01:58:01</sys_updated_on>
+    </sys_module>
+</record_update>

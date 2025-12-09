@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_module">
+    <sys_module action="INSERT_OR_UPDATE">
+        <content><![CDATA[import { gs } from '@servicenow/glide'
+
+export function sendDailyReminderEmails() {
+  try {
+    const { sendReminderNotifications } = require('../workflows/notification-workflow.js')
+    
+    const reminderCount = sendReminderNotifications()
+    
+    gs.info(`Daily reminder workflow completed. Sent ${reminderCount} reminder notifications.`)
+    
+    return reminderCount > 0
+  } catch (error) {
+    gs.error('Daily reminder workflow failed: ' + error.message)
+    return false
+  }
+}]]></content>
+        <external_source>false</external_source>
+        <path>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/daily-reminders.js</path>
+        <sys_class_name>sys_module</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2025-12-09 01:58:01</sys_created_on>
+        <sys_id>c32a3c534e79454da5d2d6c1f14f7649</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/daily-reminders.js</sys_name>
+        <sys_package display_value="Employee Rec" source="x_1780227_employee">b2a3fd8083b53210cc18c2dfeeaad387</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Employee Rec">b2a3fd8083b53210cc18c2dfeeaad387</sys_scope>
+        <sys_update_name>sys_module_c32a3c534e79454da5d2d6c1f14f7649</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2025-12-09 01:58:01</sys_updated_on>
+    </sys_module>
+</record_update>

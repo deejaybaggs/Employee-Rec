@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_module">
+    <sys_module action="INSERT_OR_UPDATE">
+        <content><![CDATA[import { gs, GlideRecord } from '@servicenow/glide'
+
+export function triggerSubmissionWorkflow(current) {
+  // Only trigger when moving from draft to pending_manager
+  if (current.approval_state === 'pending_manager') {
+    
+    // Import notification workflow
+    const { sendSubmissionNotifications } = require('../workflows/notification-workflow.js')
+    
+    // Send notifications
+    sendSubmissionNotifications(current.sys_id.toString())
+    
+    // Log the workflow trigger
+    gs.info(`Recognition submission workflow triggered for nomination ${current.sys_id}`)
+  }
+}
+
+export function triggerApprovalWorkflow(current, previous) {
+  if (!previous) return
+  
+  const currentState = current.approval_state.toString()
+  const previousState = previous.approval_state.toString()
+  
+  // Check if approval state changed
+  if (currentState !== previousState) {
+    
+    // Import workflow functions
+    const { sendApprovalNotifications } = require('../workflows/notification-workflow.js')
+    
+    if (currentState === 'approved') {
+      // Determine approval type
+      let approvalType = 'Final'
+      let comments = ''
+      
+      if (previousState === 'pending_manager') {
+        approvalType = 'Manager'
+        comments = current.manager_comments.toString()
+      } else if (previousState === 'pending_hr') {
+        approvalType = 'HR'
+        comments = current.hr_comments.toString()
+      }
+      
+      sendApprovalNotifications(current.sys_id.toString(), approvalType, 'approved', comments)
+      
+    } else if (currentState === 'rejected') {
+      let approvalType = 'Manager'
+      let comments = current.manager_comments.toString()
+      
+      if (previousState === 'pending_hr') {
+        approvalType = 'HR'
+        comments = current.hr_comments.toString()
+      }
+      
+      sendApprovalNotifications(current.sys_id.toString(), approvalType, 'rejected', comments)
+    }
+    
+    gs.info(`Approval workflow triggered for nomination ${current.sys_id}: ${previousState} -> ${currentState}`)
+  }
+}
+
+export function checkForHRApprovalRequired(current) {
+  // When moving from pending_manager to approved, check if HR approval is needed
+  if (current.approval_state === 'pending_hr') {
+    
+    // Find HR approvers and assign
+    const hrUsers = new GlideRecord('sys_user_has_role')
+    hrUsers.addQuery('role.name', 'x_1780227_employee.hr')
+    hrUsers.addQuery('user.active', true)
+    hrUsers.orderBy('user.name')
+    hrUsers.setLimit(1)
+    hrUsers.query()
+    
+    if (hrUsers.next()) {
+      current.hr_approver = hrUsers.user
+      gs.info(`HR approver assigned for nomination ${current.sys_id}: ${hrUsers.user.getDisplayValue()}`)
+    } else {
+      gs.warn(`No active HR users found for nomination ${current.sys_id}`)
+    }
+  }
+}
+
+export function validateApprovalTransition(current, previous) {
+  if (!previous) return
+  
+  const currentUserId = gs.getUserID()
+  const currentState = current.approval_state.toString()
+  const previousState = previous.approval_state.toString()
+  
+  // Only allow certain users to change approval states
+  if (currentState !== previousState) {
+    
+    if (currentState === 'pending_hr' && previousState === 'pending_manager') {
+      // Manager approval - validate manager
+      if (current.manager_approver.toString() !== currentUserId) {
+        gs.addErrorMessage('Only the assigned manager can approve this nomination')
+        current.setAbortAction(true)
+        return
+      }
+    }
+    
+    if ((currentState === 'approved' || currentState === 'rejected') && previousState === 'pending_hr') {
+      // HR approval - validate HR role
+      if (!gs.hasRole('x_1780227_employee.hr') && !gs.hasRole('x_1780227_employee.admin')) {
+        gs.addErrorMessage('Only HR personnel can make final approval decisions')
+        current.setAbortAction(true)
+        return
+      }
+    }
+    
+    // Prevent direct approval bypass
+    if (currentState === 'approved' && previousState === 'draft') {
+      const programGR = new GlideRecord('x_1780227_employee_program')
+      if (programGR.get(current.recognition_program)) {
+        if (programGR.getValue('requires_manager_approval') === 'true') {
+          gs.addErrorMessage('This recognition requires manager approval first')
+          current.setAbortAction(true)
+          return
+        }
+      }
+    }
+  }
+}]]></content>
+        <external_source>false</external_source>
+        <path>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/workflow-triggers.js</path>
+        <sys_class_name>sys_module</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2025-12-09 01:58:01</sys_created_on>
+        <sys_id>e36e0a2933df43bdb1dd83e8817c9f7b</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/workflow-triggers.js</sys_name>
+        <sys_package display_value="Employee Rec" source="x_1780227_employee">b2a3fd8083b53210cc18c2dfeeaad387</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Employee Rec">b2a3fd8083b53210cc18c2dfeeaad387</sys_scope>
+        <sys_update_name>sys_module_e36e0a2933df43bdb1dd83e8817c9f7b</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2025-12-09 01:58:01</sys_updated_on>
+    </sys_module>
+</record_update>

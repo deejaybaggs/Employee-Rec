@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?><database>
+    <element audit="true" db_object_id="1de4f10c83753210cc18c2dfeeaad33c" extends="task" label="Recognition Nomination" max_length="40" name="x_1780227_employee_nomination" type="collection">
+        <element attributes="edge_encryption_enabled=true" label="Final Decision Date" max_length="40" name="final_decision_date" read_only="true" type="glide_date_time"/>
+        <element attributes="edge_encryption_enabled=true" label="HR Comments" max_length="1000" name="hr_comments" type="string"/>
+        <element attributes="edge_encryption_enabled=true" label="Recognition Date" mandatory="true" max_length="40" name="recognition_date" type="glide_date_time"/>
+        <element default="0" label="Points Awarded" max_length="40" name="points_awarded" read_only="true" type="integer"/>
+        <element attributes="encode_utf8=false" label="Nominator" mandatory="true" max_length="32" name="nominator" read_only="true" reference="sys_user" type="reference"/>
+        <element attributes="encode_utf8=false" label="Manager Approver" max_length="32" name="manager_approver" reference="sys_user" type="reference"/>
+        <element choice="1" label="Impact Area" max_length="40" name="impact_area" type="choice">
+            <choice>
+                <element inactive_on_update="false" label="Customer" sequence="3" value="customer"/>
+                <element inactive_on_update="false" label="Team" sequence="0" value="team"/>
+                <element inactive_on_update="false" label="Department" sequence="1" value="department"/>
+                <element inactive_on_update="false" label="Company" sequence="2" value="company"/>
+            </choice>
+        </element>
+        <element choice="1" default="draft" label="Approval State" max_length="40" name="approval_state" read_only="true" type="choice">
+            <choice>
+                <element inactive_on_update="false" label="Rejected" sequence="4" value="rejected"/>
+                <element inactive_on_update="false" label="Draft" sequence="0" value="draft"/>
+                <element inactive_on_update="false" label="Pending Manager Approval" sequence="1" value="pending_manager"/>
+                <element inactive_on_update="false" label="Pending HR Approval" sequence="2" value="pending_hr"/>
+                <element inactive_on_update="false" label="Approved" sequence="3" value="approved"/>
+            </choice>
+        </element>
+        <element attributes="encode_utf8=false" label="HR Approver" max_length="32" name="hr_approver" reference="sys_user" type="reference"/>
+        <element attributes="encode_utf8=false" label="Nominee" mandatory="true" max_length="32" name="nominee" reference="sys_user" type="reference"/>
+        <element choice="1" label="Recognition Category" mandatory="true" max_length="40" name="recognition_category" type="choice">
+            <choice>
+                <element inactive_on_update="false" label="Leadership" sequence="3" value="leadership"/>
+                <element inactive_on_update="false" label="Teamwork" sequence="0" value="teamwork"/>
+                <element inactive_on_update="false" label="Excellence" sequence="4" value="excellence"/>
+                <element inactive_on_update="false" label="Innovation" sequence="1" value="innovation"/>
+                <element inactive_on_update="false" label="Customer Service" sequence="2" value="customer_service"/>
+            </choice>
+        </element>
+        <element default="true" label="Public Recognition" max_length="40" name="is_public" type="boolean"/>
+        <element attributes="edge_encryption_enabled=true" label="Manager Comments" max_length="1000" name="manager_comments" type="string"/>
+        <element attributes="encode_utf8=false" label="Recognition Program" mandatory="true" max_length="32" name="recognition_program" reference="x_1780227_employee_program" type="reference"/>
+    </element>
+</database>

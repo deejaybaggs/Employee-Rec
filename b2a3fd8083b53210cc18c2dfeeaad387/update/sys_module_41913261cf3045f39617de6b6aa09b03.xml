@@ -1,0 +1,290 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_module">
+    <sys_module action="INSERT_OR_UPDATE">
+        <content><![CDATA[import { gs, GlideRecord, GlideDateTime } from '@servicenow/glide'
+
+export function sendSubmissionNotifications(nominationId) {
+  try {
+    const nomination = new GlideRecord('x_1780227_employee_nomination')
+    if (!nomination.get(nominationId)) {
+      gs.error('Nomination record not found: ' + nominationId)
+      return false
+    }
+    
+    // Get nomination details
+    const nomineeGR = new GlideRecord('sys_user')
+    const nominatorGR = new GlideRecord('sys_user')
+    const programGR = new GlideRecord('x_1780227_employee_program')
+    
+    nomineeGR.get(nomination.nominee)
+    nominatorGR.get(nomination.nominator)
+    programGR.get(nomination.recognition_program)
+    
+    // Send notification to nominee
+    const nomineeSubject = 'You\'ve been nominated for recognition!'
+    const nomineeBody = `
+      <h3>Great news!</h3>
+      <p>You have been nominated for recognition by ${nominatorGR.getValue('name')}.</p>
+      
+      <h4>Recognition Details:</h4>
+      <ul>
+        <li><strong>Program:</strong> ${programGR.getValue('name')}</li>
+        <li><strong>Title:</strong> ${nomination.getValue('short_description')}</li>
+        <li><strong>Category:</strong> ${nomination.getValue('recognition_category')}</li>
+      </ul>
+      
+      <p><strong>Description:</strong><br/>
+      ${nomination.getValue('description')}</p>
+      
+      <p>Your nomination is now in the approval process. You'll be notified once it's been reviewed.</p>
+      
+      <p>Keep up the excellent work!</p>
+    `
+    
+    sendEmail(nomination.nominee, nomineeSubject, nomineeBody, nominationId)
+    
+    // Send notification to manager if manager approval is required
+    if (programGR.getValue('requires_manager_approval') === 'true' && nomination.manager_approver) {
+      const managerSubject = 'Recognition Nomination Requires Your Approval'
+      const managerBody = `
+        <h3>Recognition Nomination Pending Your Approval</h3>
+        <p>A recognition nomination has been submitted that requires your approval.</p>
+        
+        <h4>Nomination Details:</h4>
+        <ul>
+          <li><strong>Nominee:</strong> ${nomineeGR.getValue('name')}</li>
+          <li><strong>Nominated by:</strong> ${nominatorGR.getValue('name')}</li>
+          <li><strong>Program:</strong> ${programGR.getValue('name')}</li>
+          <li><strong>Title:</strong> ${nomination.getValue('short_description')}</li>
+          <li><strong>Category:</strong> ${nomination.getValue('recognition_category')}</li>
+        </ul>
+        
+        <p><strong>Description:</strong><br/>
+        ${nomination.getValue('description')}</p>
+        
+        <p>Please review and approve or reject this nomination at your earliest convenience.</p>
+        
+        <p><a href="${gs.getProperty('glide.servlet.uri')}x_1780227_employee_nomination.do?sys_id=${nominationId}">Review Nomination</a></p>
+      `
+      
+      sendEmail(nomination.manager_approver, managerSubject, managerBody, nominationId)
+    }
+    
+    return true
+  } catch (error) {
+    gs.error('Failed to send submission notifications: ' + error.message)
+    return false
+  }
+}
+
+export function sendApprovalNotifications(nominationId, approvalType, decision, comments = '') {
+  try {
+    const nomination = new GlideRecord('x_1780227_employee_nomination')
+    if (!nomination.get(nominationId)) {
+      gs.error('Nomination record not found: ' + nominationId)
+      return false
+    }
+    
+    const nomineeGR = new GlideRecord('sys_user')
+    const nominatorGR = new GlideRecord('sys_user')
+    const programGR = new GlideRecord('x_1780227_employee_program')
+    
+    nomineeGR.get(nomination.nominee)
+    nominatorGR.get(nomination.nominator)
+    programGR.get(nomination.recognition_program)
+    
+    if (decision === 'approved') {
+      // Send approval notification to nominee
+      const nomineeSubject = ']]>🎉<![CDATA[ Your Recognition Has Been Approved!'
+      const nomineeBody = `
+        <h3>Congratulations!</h3>
+        <p>Your recognition nomination has been approved and you've been awarded ${programGR.getValue('default_points')} points!</p>
+        
+        <h4>Recognition Details:</h4>
+        <ul>
+          <li><strong>Program:</strong> ${programGR.getValue('name')}</li>
+          <li><strong>Title:</strong> ${nomination.getValue('short_description')}</li>
+          <li><strong>Nominated by:</strong> ${nominatorGR.getValue('name')}</li>
+          <li><strong>Points Awarded:</strong> ${nomination.getValue('points_awarded')}</li>
+        </ul>
+        
+        <p><strong>Recognition Description:</strong><br/>
+        ${nomination.getValue('description')}</p>
+        
+        ${comments ? `<p><strong>Approval Comments:</strong><br/>${comments}</p>` : ''}
+        
+        <p>Thank you for your outstanding contribution to our team!</p>
+      `
+      
+      sendEmail(nomination.nominee, nomineeSubject, nomineeBody, nominationId)
+      
+      // Send confirmation to nominator
+      const nominatorSubject = 'Recognition Nomination Approved'
+      const nominatorBody = `
+        <h3>Recognition Approved!</h3>
+        <p>The recognition you submitted for ${nomineeGR.getValue('name')} has been approved!</p>
+        
+        <h4>Recognition Details:</h4>
+        <ul>
+          <li><strong>Program:</strong> ${programGR.getValue('name')}</li>
+          <li><strong>Title:</strong> ${nomination.getValue('short_description')}</li>
+          <li><strong>Points Awarded:</strong> ${nomination.getValue('points_awarded')}</li>
+        </ul>
+        
+        <p>Thank you for taking the time to recognize your colleague's excellent work.</p>
+      `
+      
+      sendEmail(nomination.nominator, nominatorSubject, nominatorBody, nominationId)
+      
+    } else {
+      // Send rejection notification
+      const nomineeSubject = 'Recognition Nomination Update'
+      const nomineeBody = `
+        <h3>Recognition Nomination Update</h3>
+        <p>We want to update you on the recognition nomination submitted for you by ${nominatorGR.getValue('name')}.</p>
+        
+        <p>After review, this particular nomination was not approved at this time.</p>
+        
+        ${comments ? `<p><strong>Feedback:</strong><br/>${comments}</p>` : ''}
+        
+        <p>Please don't let this discourage you - continue the great work you're doing!</p>
+      `
+      
+      sendEmail(nomination.nominee, nomineeSubject, nomineeBody, nominationId)
+    }
+    
+    return true
+  } catch (error) {
+    gs.error('Failed to send approval notifications: ' + error.message)
+    return false
+  }
+}
+
+export function sendReminderNotifications() {
+  try {
+    let reminderCount = 0
+    
+    // Find overdue manager approvals (older than 2 business days)
+    const twoDaysAgo = new GlideDateTime()
+    twoDaysAgo.addDaysUTC(-2)
+    
+    const managerApprovals = new GlideRecord('x_1780227_employee_nomination')
+    managerApprovals.addQuery('approval_state', 'pending_manager')
+    managerApprovals.addQuery('sys_created_on', '<', twoDaysAgo.getDisplayValue())
+    managerApprovals.query()
+    
+    while (managerApprovals.next()) {
+      if (managerApprovals.manager_approver) {
+        const managerGR = new GlideRecord('sys_user')
+        if (managerGR.get(managerApprovals.manager_approver)) {
+          const subject = 'Reminder: Recognition Nomination Awaiting Your Approval'
+          const body = `
+            <h3>Reminder: Pending Approval</h3>
+            <p>This is a friendly reminder that you have a recognition nomination awaiting your approval.</p>
+            
+            <h4>Nomination Details:</h4>
+            <ul>
+              <li><strong>Title:</strong> ${managerApprovals.getValue('short_description')}</li>
+              <li><strong>Submitted:</strong> ${managerApprovals.getValue('sys_created_on')}</li>
+              <li><strong>Days Pending:</strong> ${twoDaysAgo.getDaysAgo(managerApprovals.sys_created_on)}</li>
+            </ul>
+            
+            <p>Please take a moment to review and process this nomination.</p>
+            
+            <p><a href="${gs.getProperty('glide.servlet.uri')}x_1780227_employee_nomination.do?sys_id=${managerApprovals.sys_id}">Review Nomination</a></p>
+          `
+          
+          sendEmail(managerApprovals.manager_approver, subject, body, managerApprovals.sys_id)
+          reminderCount++
+        }
+      }
+    }
+    
+    // Find overdue HR approvals (older than 3 business days)
+    const threeDaysAgo = new GlideDateTime()
+    threeDaysAgo.addDaysUTC(-3)
+    
+    const hrApprovals = new GlideRecord('x_1780227_employee_nomination')
+    hrApprovals.addQuery('approval_state', 'pending_hr')
+    hrApprovals.addQuery('sys_created_on', '<', threeDaysAgo.getDisplayValue())
+    hrApprovals.query()
+    
+    while (hrApprovals.next()) {
+      // Send to all HR role members
+      const hrUsers = new GlideRecord('sys_user_has_role')
+      hrUsers.addQuery('role.name', 'x_1780227_employee.hr')
+      hrUsers.query()
+      
+      while (hrUsers.next()) {
+        const subject = 'Reminder: HR Recognition Approval Required'
+        const body = `
+          <h3>Reminder: HR Approval Needed</h3>
+          <p>This is a reminder that a recognition nomination requires HR approval.</p>
+          
+          <h4>Nomination Details:</h4>
+          <ul>
+            <li><strong>Title:</strong> ${hrApprovals.getValue('short_description')}</li>
+            <li><strong>Submitted:</strong> ${hrApprovals.getValue('sys_created_on')}</li>
+            <li><strong>Days Pending:</strong> ${threeDaysAgo.getDaysAgo(hrApprovals.sys_created_on)}</li>
+          </ul>
+          
+          <p>Please review and process this nomination at your earliest convenience.</p>
+          
+          <p><a href="${gs.getProperty('glide.servlet.uri')}x_1780227_employee_nomination.do?sys_id=${hrApprovals.sys_id}">Review Nomination</a></p>
+        `
+        
+        sendEmail(hrUsers.user, subject, body, hrApprovals.sys_id)
+        reminderCount++
+      }
+    }
+    
+    gs.info(`Sent ${reminderCount} approval reminder notifications`)
+    return reminderCount
+    
+  } catch (error) {
+    gs.error('Failed to send reminder notifications: ' + error.message)
+    return 0
+  }
+}
+
+function sendEmail(recipientId, subject, body, nominationId = null) {
+  try {
+    const email = new GlideRecord('sys_email')
+    email.initialize()
+    email.type = 'send-ready'
+    email.recipients = recipientId
+    email.subject = subject
+    email.body = body
+    
+    if (nominationId) {
+      email.target_table = 'x_1780227_employee_nomination'
+      email.target_sys_id = nominationId
+    }
+    
+    const emailId = email.insert()
+    if (emailId) {
+      gs.info('Email sent successfully to ' + recipientId)
+      return true
+    }
+    
+    return false
+  } catch (error) {
+    gs.error('Failed to send email: ' + error.message)
+    return false
+  }
+}]]></content>
+        <external_source>false</external_source>
+        <path>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/notification-workflow.js</path>
+        <sys_class_name>sys_module</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2025-12-09 01:58:01</sys_created_on>
+        <sys_id>41913261cf3045f39617de6b6aa09b03</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/notification-workflow.js</sys_name>
+        <sys_package display_value="Employee Rec" source="x_1780227_employee">b2a3fd8083b53210cc18c2dfeeaad387</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Employee Rec">b2a3fd8083b53210cc18c2dfeeaad387</sys_scope>
+        <sys_update_name>sys_module_41913261cf3045f39617de6b6aa09b03</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2025-12-09 01:58:01</sys_updated_on>
+    </sys_module>
+</record_update>

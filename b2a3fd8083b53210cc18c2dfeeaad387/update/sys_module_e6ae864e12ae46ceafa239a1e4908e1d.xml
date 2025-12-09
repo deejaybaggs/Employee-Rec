@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_module">
+    <sys_module action="INSERT_OR_UPDATE">
+        <content><![CDATA[import { gs, GlideRecord, GlideDateTime } from '@servicenow/glide'
+
+export function generateWorkflowMetrics() {
+  try {
+    const metrics = {}
+    
+    // Count pending approvals by type
+    const managerPending = new GlideRecord('x_1780227_employee_nomination')
+    managerPending.addQuery('approval_state', 'pending_manager')
+    managerPending.query()
+    metrics.pending_manager_approvals = managerPending.getRowCount()
+    
+    const hrPending = new GlideRecord('x_1780227_employee_nomination')
+    hrPending.addQuery('approval_state', 'pending_hr')
+    hrPending.query()
+    metrics.pending_hr_approvals = hrPending.getRowCount()
+    
+    // Count overdue approvals (older than SLA)
+    const twoDaysAgo = new GlideDateTime()
+    twoDaysAgo.addDaysUTC(-2)
+    
+    const overdueManager = new GlideRecord('x_1780227_employee_nomination')
+    overdueManager.addQuery('approval_state', 'pending_manager')
+    overdueManager.addQuery('sys_created_on', '<', twoDaysAgo.getDisplayValue())
+    overdueManager.query()
+    metrics.overdue_manager_approvals = overdueManager.getRowCount()
+    
+    const threeDaysAgo = new GlideDateTime()
+    threeDaysAgo.addDaysUTC(-3)
+    
+    const overdueHR = new GlideRecord('x_1780227_employee_nomination')
+    overdueHR.addQuery('approval_state', 'pending_hr')
+    overdueHR.addQuery('sys_created_on', '<', threeDaysAgo.getDisplayValue())
+    overdueHR.query()
+    metrics.overdue_hr_approvals = overdueHR.getRowCount()
+    
+    // Count this week's activity
+    const weekStart = new GlideDateTime()
+    weekStart.setDayOfWeekLocalTime(1) // Monday
+    weekStart.setHourLocalTime(0)
+    weekStart.setMinuteLocalTime(0)
+    weekStart.setSecondLocalTime(0)
+    
+    const thisWeekSubmitted = new GlideRecord('x_1780227_employee_nomination')
+    thisWeekSubmitted.addQuery('sys_created_on', '>=', weekStart.getDisplayValue())
+    thisWeekSubmitted.query()
+    metrics.this_week_submitted = thisWeekSubmitted.getRowCount()
+    
+    const thisWeekApproved = new GlideRecord('x_1780227_employee_nomination')
+    thisWeekApproved.addQuery('approval_state', 'approved')
+    thisWeekApproved.addQuery('final_decision_date', '>=', weekStart.getDisplayValue())
+    thisWeekApproved.query()
+    metrics.this_week_approved = thisWeekApproved.getRowCount()
+    
+    // Calculate average approval time
+    const recentApproved = new GlideRecord('x_1780227_employee_nomination')
+    recentApproved.addQuery('approval_state', 'approved')
+    recentApproved.addQuery('final_decision_date', '>=', weekStart.getDisplayValue())
+    recentApproved.query()
+    
+    let totalApprovalTime = 0
+    let approvalCount = 0
+    
+    while (recentApproved.next()) {
+      const submitted = new GlideDateTime(recentApproved.sys_created_on)
+      const approved = new GlideDateTime(recentApproved.final_decision_date)
+      const diffMs = approved.getNumericValue() - submitted.getNumericValue()
+      const diffHours = diffMs / (1000 * 60 * 60)
+      
+      totalApprovalTime += diffHours
+      approvalCount++
+    }
+    
+    metrics.average_approval_time_hours = approvalCount > 0 ? 
+      Math.round(totalApprovalTime / approvalCount * 100) / 100 : 0
+    
+    // Store metrics for reporting
+    gs.setProperty('x_1780227_employee.workflow_metrics', JSON.stringify(metrics))
+    
+    gs.info('Workflow metrics generated: ' + JSON.stringify(metrics))
+    return metrics
+    
+  } catch (error) {
+    gs.error('Failed to generate workflow metrics: ' + error.message)
+    return null
+  }
+}
+
+export function cleanupOldNotifications() {
+  try {
+    // Clean up old email records older than 90 days
+    const ninetyDaysAgo = new GlideDateTime()
+    ninetyDaysAgo.addDaysUTC(-90)
+    
+    const oldEmails = new GlideRecord('sys_email')
+    oldEmails.addQuery('target_table', 'x_1780227_employee_nomination')
+    oldEmails.addQuery('sys_created_on', '<', ninetyDaysAgo.getDisplayValue())
+    oldEmails.query()
+    
+    let cleanedCount = 0
+    while (oldEmails.next()) {
+      oldEmails.deleteRecord()
+      cleanedCount++
+    }
+    
+    gs.info(`Cleaned up ${cleanedCount} old notification records`)
+    return cleanedCount
+    
+  } catch (error) {
+    gs.error('Failed to cleanup old notifications: ' + error.message)
+    return 0
+  }
+}
+
+export function sendWeeklyWorkflowReport() {
+  try {
+    const metrics = generateWorkflowMetrics()
+    if (!metrics) return false
+    
+    // Find HR users to send report to
+    const hrUsers = new GlideRecord('sys_user_has_role')
+    hrUsers.addQuery('role.name', 'x_1780227_employee.hr')
+    hrUsers.addQuery('user.active', true)
+    hrUsers.query()
+    
+    const subject = 'Weekly Employee Recognition Workflow Report'
+    const body = `
+      <h2>Employee Recognition Center - Weekly Report</h2>
+      <p>Here's your weekly summary of recognition workflow activity:</p>
+      
+      <h3>]]>📊<![CDATA[ Current Status</h3>
+      <ul>
+        <li><strong>Pending Manager Approvals:</strong> ${metrics.pending_manager_approvals}</li>
+        <li><strong>Pending HR Approvals:</strong> ${metrics.pending_hr_approvals}</li>
+        <li><strong>Overdue Manager Approvals:</strong> ${metrics.overdue_manager_approvals}</li>
+        <li><strong>Overdue HR Approvals:</strong> ${metrics.overdue_hr_approvals}</li>
+      </ul>
+      
+      <h3>]]>📈<![CDATA[ This Week's Activity</h3>
+      <ul>
+        <li><strong>New Nominations:</strong> ${metrics.this_week_submitted}</li>
+        <li><strong>Approved Recognitions:</strong> ${metrics.this_week_approved}</li>
+        <li><strong>Average Approval Time:</strong> ${metrics.average_approval_time_hours} hours</li>
+      </ul>
+      
+      <h3>]]>🎯<![CDATA[ Action Items</h3>
+      ${metrics.overdue_manager_approvals > 0 ? 
+        `<p>⚠️ There are ${metrics.overdue_manager_approvals} overdue manager approvals that need attention.</p>` : ''}
+      ${metrics.overdue_hr_approvals > 0 ? 
+        `<p>⚠️ There are ${metrics.overdue_hr_approvals} overdue HR approvals that need attention.</p>` : ''}
+      ${metrics.overdue_manager_approvals === 0 && metrics.overdue_hr_approvals === 0 ? 
+        '<p>✅ All approvals are within SLA timeframes!</p>' : ''}
+      
+      <p><a href="${gs.getProperty('glide.servlet.uri')}x_1780227_employee_recognition.do">Access Recognition Portal</a></p>
+      
+      <hr>
+      <p><small>This is an automated weekly report from the Employee Recognition Center.</small></p>
+    `
+    
+    let reportsSent = 0
+    while (hrUsers.next()) {
+      const email = new GlideRecord('sys_email')
+      email.initialize()
+      email.type = 'send-ready'
+      email.recipients = hrUsers.user
+      email.subject = subject
+      email.body = body
+      email.insert()
+      reportsSent++
+    }
+    
+    gs.info(`Weekly workflow report sent to ${reportsSent} HR users`)
+    return reportsSent > 0
+    
+  } catch (error) {
+    gs.error('Failed to send weekly workflow report: ' + error.message)
+    return false
+  }
+}]]></content>
+        <external_source>false</external_source>
+        <path>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/workflow-metrics.js</path>
+        <sys_class_name>sys_module</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2025-12-09 01:58:01</sys_created_on>
+        <sys_id>e6ae864e12ae46ceafa239a1e4908e1d</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/workflow-metrics.js</sys_name>
+        <sys_package display_value="Employee Rec" source="x_1780227_employee">b2a3fd8083b53210cc18c2dfeeaad387</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Employee Rec">b2a3fd8083b53210cc18c2dfeeaad387</sys_scope>
+        <sys_update_name>sys_module_e6ae864e12ae46ceafa239a1e4908e1d</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2025-12-09 01:58:01</sys_updated_on>
+    </sys_module>
+</record_update>

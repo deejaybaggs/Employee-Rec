@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?><database>
+    <element audit="true" db_object_id="ede43d4483b53210cc18c2dfeeaad383" label="Recognition Program" max_length="40" name="x_1780227_employee_program" type="collection">
+        <element attributes="edge_encryption_enabled=true" label="Program Name" mandatory="true" max_length="100" name="name" type="string"/>
+        <element default="10" label="Default Points" mandatory="true" max_length="40" name="default_points" type="integer"/>
+        <element attributes="edge_encryption_enabled=true" label="Description" max_length="500" name="description" type="string"/>
+        <element default="true" label="Requires Manager Approval" max_length="40" name="requires_manager_approval" type="boolean"/>
+        <element label="Requires HR Approval" max_length="40" name="requires_hr_approval" type="boolean"/>
+        <element attributes="edge_encryption_enabled=true" label="Program Code" mandatory="true" max_length="50" name="code" type="string"/>
+        <element default="true" label="Active" max_length="40" name="active" type="boolean"/>
+    </element>
+</database>

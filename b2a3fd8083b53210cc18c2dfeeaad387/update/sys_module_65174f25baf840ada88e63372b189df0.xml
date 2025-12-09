@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?><record_update table="sys_module">
+    <sys_module action="INSERT_OR_UPDATE">
+        <content><![CDATA[import { gs, GlideRecord } from '@servicenow/glide'
+
+export function sendNotificationEmail(recipientId, subject, body, nominationId = null) {
+  try {
+    const email = new GlideRecord('sys_email')
+    email.initialize()
+    email.type = 'send-ready'
+    email.recipients = recipientId
+    email.subject = subject
+    email.body = body
+    
+    if (nominationId) {
+      email.target_table = 'x_1780227_employee_nomination'
+      email.target_sys_id = nominationId
+    }
+    
+    email.insert()
+    
+    gs.info('Email notification sent to ' + recipientId + ' with subject: ' + subject)
+    return true
+  } catch (error) {
+    gs.error('Failed to send email notification: ' + error.message)
+    return false
+  }
+}
+
+export function createApprovalRequest(nominationId, approverId, approvalType) {
+  try {
+    const approval = new GlideRecord('sysapproval_approver')
+    approval.initialize()
+    approval.document_id = nominationId
+    approval.approver = approverId
+    approval.state = 'requested'
+    approval.source_table = 'x_1780227_employee_nomination'
+    approval.comments = `${approvalType} approval required for recognition nomination`
+    
+    const approvalSysId = approval.insert()
+    
+    if (approvalSysId) {
+      gs.info(`${approvalType} approval request created for nomination ${nominationId}`)
+      return approvalSysId
+    }
+    
+    return null
+  } catch (error) {
+    gs.error('Failed to create approval request: ' + error.message)
+    return null
+  }
+}
+
+export function processApprovalOutcome(approvalId, decision, comments = '') {
+  try {
+    const approval = new GlideRecord('sysapproval_approver')
+    if (!approval.get(approvalId)) {
+      gs.error('Approval record not found: ' + approvalId)
+      return false
+    }
+    
+    approval.state = decision // 'approved' or 'rejected'
+    approval.comments = comments
+    approval.sys_updated_by = gs.getUserID()
+    approval.update()
+    
+    // Update the nomination record
+    const nomination = new GlideRecord('x_1780227_employee_nomination')
+    if (nomination.get(approval.document_id)) {
+      if (decision === 'approved') {
+        // Check if this was manager approval and HR approval is needed
+        const programGR = new GlideRecord('x_1780227_employee_program')
+        if (programGR.get(nomination.recognition_program)) {
+          if (programGR.getValue('requires_hr_approval') === 'true' && 
+              nomination.approval_state === 'pending_manager') {
+            nomination.approval_state = 'pending_hr'
+          } else {
+            nomination.approval_state = 'approved'
+          }
+        }
+      } else {
+        nomination.approval_state = 'rejected'
+      }
+      
+      nomination.update()
+    }
+    
+    return true
+  } catch (error) {
+    gs.error('Failed to process approval outcome: ' + error.message)
+    return false
+  }
+}]]></content>
+        <external_source>false</external_source>
+        <path>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/approval-workflow.js</path>
+        <sys_class_name>sys_module</sys_class_name>
+        <sys_created_by>admin</sys_created_by>
+        <sys_created_on>2025-12-09 01:58:01</sys_created_on>
+        <sys_id>65174f25baf840ada88e63372b189df0</sys_id>
+        <sys_mod_count>0</sys_mod_count>
+        <sys_name>x_1780227_employee/x-1780227-employee-rec/1.0.0/src/server/workflows/approval-workflow.js</sys_name>
+        <sys_package display_value="Employee Rec" source="x_1780227_employee">b2a3fd8083b53210cc18c2dfeeaad387</sys_package>
+        <sys_policy/>
+        <sys_scope display_value="Employee Rec">b2a3fd8083b53210cc18c2dfeeaad387</sys_scope>
+        <sys_update_name>sys_module_65174f25baf840ada88e63372b189df0</sys_update_name>
+        <sys_updated_by>admin</sys_updated_by>
+        <sys_updated_on>2025-12-09 01:58:01</sys_updated_on>
+    </sys_module>
+</record_update>

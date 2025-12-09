@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?><database>
+    <element db_object_id="5de43d4483b53210cc18c2dfeeaad33a" label="Employee Recognition Profile" max_length="40" name="x_1780227_employee_profile" type="collection">
+        <element default="0" label="Total Points" max_length="40" name="total_points" read_only="true" type="integer"/>
+        <element attributes="edge_encryption_enabled=true" label="Last Recognition Sent" max_length="40" name="last_recognition_sent" read_only="true" type="glide_date_time"/>
+        <element default="0" label="Total Recognitions Received" max_length="40" name="total_recognitions_received" read_only="true" type="integer"/>
+        <element default="0" label="Total Recognitions Sent" max_length="40" name="total_recognitions_sent" read_only="true" type="integer"/>
+        <element attributes="edge_encryption_enabled=true" label="Last Recognition Received" max_length="40" name="last_recognition_received" read_only="true" type="glide_date_time"/>
+        <element attributes="encode_utf8=false" display="true" label="User" mandatory="true" max_length="32" name="user" reference="sys_user" type="reference"/>
+        <index name="index">
+            <element name="user"/>
+        </index>
+    </element>
+</database>
